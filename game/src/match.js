@@ -27,6 +27,7 @@ export function createMatch(random) {
     phaseTimer: KICKOFF_PAUSE_SECONDS,
     controlled: null,
     goalScorer: null,
+    celebrant: null, // scorer whose arms go up while the crowd roars
     lastEvent: 'Kick-off! Garuda Merah start the match.',
     half: 1,
     kickoffTeam: TEAM_HOME,
@@ -46,6 +47,7 @@ export function resetMatch(match) {
   match.phase = PHASE_KICKOFF;
   match.phaseTimer = KICKOFF_PAUSE_SECONDS;
   match.goalScorer = null;
+  match.celebrant = null;
   match.lastEvent = 'Kick-off! Garuda Merah start the match.';
   resetTeamToFormation(match.home);
   resetTeamToFormation(match.away);
@@ -91,6 +93,7 @@ function awardGoal(match, side, sounds) {
     match.goalScorer = TEAM_AWAY;
   }
   match.lastEvent = `GOAL! ${match.goalScorer.name} score!`;
+  match.celebrant = match.ball.lastTouch && match.ball.lastTouch.team ? match.ball.lastTouch : null;
   match.phase = PHASE_GOAL;
   match.phaseTimer = GOAL_CELEBRATION_SECONDS;
   sounds.playWhistle(1);
@@ -216,6 +219,50 @@ export function updateMatch(match, dt, sounds) {
     ball.z = 0;
   }
 
+  // A goalkeeper's save: a fast loose ball heading for his goal, close
+  // enough to reach, is parried back into play instead of going in.
+  // The save is decided ONCE per shot, from where the ball will cross the
+  // line against where the keeper stands: a placed corner shot beats him,
+  // a straight one does not. He dives at it either way, so a goal still
+  // looks earned and a save reads as a save, not a glitch.
+  if (!ball.owner && ball.z < 60) {
+    const cy = PITCH.y + PITCH.h / 2;
+    const speed = Math.hypot(ball.vx, ball.vy);
+    const attacksRight = ball.vx > 0;
+    const nearGoal = attacksRight
+      ? ball.x > PITCH.x + PITCH.w - 90
+      : ball.x < PITCH.x + 90;
+    if (speed > 300 && nearGoal && Math.abs(ball.y - cy) < GOAL_HALF + 40) {
+      const keeper = attacksRight ? match.away[0] : match.home[0];
+      if (!ball.saveDecided) {
+        ball.saveDecided = true;
+        const goalX = attacksRight ? PITCH.x + PITCH.w : PITCH.x;
+        const t = Math.max(0, (goalX - ball.x) / ball.vx);
+        const projY = ball.y + ball.vy * t;
+        const reach = Math.abs(projY - keeper.y);
+        ball.willSave = reach < 44 && Math.random() < 1 - reach / 55;
+        if (ball.willSave) {
+          keeper.dive = 0.55;
+          keeper.diveDir = Math.sign(projY - keeper.y) || 1;
+        }
+      }
+      if (ball.willSave) {
+        const d = Math.hypot(keeper.x - ball.x, keeper.y - ball.y);
+        if (d < 44) {
+          keeper.dive = 0.55;
+          keeper.diveDir = Math.sign(ball.y - keeper.y) || 1;
+          ball.vx = -ball.vx * 0.45;
+          ball.vy = (Math.random() - 0.5) * 320;
+          ball.vz = 190;
+          ball.lastTouch = keeper;
+          ball.willSave = false;
+          match.lastEvent = `Great save by the ${keeper.team.name} keeper!`;
+          sounds.playKick(0.6);
+        }
+      }
+    }
+  }
+
   const goalSide = crossedGoalLine(ball);
   if (goalSide) {
     awardGoal(match, goalSide, sounds);
@@ -265,6 +312,10 @@ export function playerShoot(match, targetX, targetY, sounds) {
   const dist = Math.hypot(tx - p.x, ty - p.y);
   const power = Math.min(1, dist / 500);
   kickBall(ball, p.x, p.y, tx, ty, SHOT_SPEED * (0.55 + 0.45 * power), 150 + 120 * power);
+  // The keeper reads the shot and dives at it: even a goal looks earned.
+  const keeper = match.away[0];
+  keeper.dive = 0.55;
+  keeper.diveDir = Math.sign(ty - keeper.y) || 1;
   ball.lastTouch = p;
   p.hasBall = false;
   p.kickCooldown = 0.8;

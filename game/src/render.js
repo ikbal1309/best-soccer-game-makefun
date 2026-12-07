@@ -41,16 +41,55 @@ export function createRenderer(canvas) {
     ctx.fill();
     roundRect(PITCH.x + PITCH.w + 16, PITCH.y - 8, CANVAS_W - PITCH.x - PITCH.w - 34, PITCH.h + 16, 14);
     ctx.fill();
-    // The crowd, jumping with excitement.
+    // Tifosi banners across the middle of the long stands.
+    drawStandBanner(430, 96, 420, 26, '#c81e1e', '★ GARUDA MERAH ★');
+    drawStandBanner(430, CANVAS_H - 92, 420, 26, '#1450b8', '★ BIRU SAMUDRA ★');
+    // The crowd, jumping with excitement: shirt, head, and a few flags.
     for (const fan of crowd.fans) {
       const jump = fanJump(crowd, fan);
+      const fy = fan.y - jump;
       ctx.fillStyle = fan.color;
       ctx.beginPath();
-      ctx.arc(fan.x, fan.y - jump, 3.4, 0, Math.PI * 2);
+      ctx.arc(fan.x, fy, 3, 0, Math.PI * 2);
       ctx.fill();
+      ctx.fillStyle = fan.skin;
+      ctx.beginPath();
+      ctx.arc(fan.x, fy - 4.5, 1.9, 0, Math.PI * 2);
+      ctx.fill();
+      if (fan.flag) {
+        const wave = Math.sin(crowd.time * 3 + fan.phase) * 3;
+        ctx.strokeStyle = '#d9d9d9';
+        ctx.lineWidth = 1;
+        ctx.beginPath();
+        ctx.moveTo(fan.x, fy - 2);
+        ctx.lineTo(fan.x, fy - 13);
+        ctx.stroke();
+        ctx.fillStyle = fan.flag;
+        ctx.beginPath();
+        ctx.moveTo(fan.x, fy - 13);
+        ctx.lineTo(fan.x + 9 + wave, fy - 10);
+        ctx.lineTo(fan.x, fy - 7);
+        ctx.closePath();
+        ctx.fill();
+      }
     }
     // Advertising boards around the pitch.
     drawBoards();
+  }
+
+  function drawStandBanner(x, y, w, h, bg, text) {
+    ctx.fillStyle = bg;
+    roundRect(x, y, w, h, 6);
+    ctx.fill();
+    ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+    ctx.lineWidth = 1.5;
+    roundRect(x, y, w, h, 6);
+    ctx.stroke();
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 17px Arial, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(text, x + w / 2, y + h / 2 + 1);
   }
 
   function drawBoards() {
@@ -119,14 +158,29 @@ export function createRenderer(canvas) {
       ctx.arc(edgeX, PITCH.y + PITCH.h / 2, 5, 0, Math.PI * 2);
       ctx.fill();
     }
-    // Corner arcs.
-    for (const [cx, cy, a0] of [
-      [PITCH.x, PITCH.y, 0], [PITCH.x + PITCH.w, PITCH.y, Math.PI / 2],
-      [PITCH.x + PITCH.w, PITCH.y + PITCH.h, Math.PI], [PITCH.x, PITCH.y + PITCH.h, -Math.PI / 2],
+    // Corner arcs, with a flag at each corner.
+    for (const [cx, cy, a0, ix, iy] of [
+      [PITCH.x, PITCH.y, 0, 1, 1], [PITCH.x + PITCH.w, PITCH.y, Math.PI / 2, -1, 1],
+      [PITCH.x + PITCH.w, PITCH.y + PITCH.h, Math.PI, -1, -1], [PITCH.x, PITCH.y + PITCH.h, -Math.PI / 2, 1, -1],
     ]) {
       ctx.beginPath();
       ctx.arc(cx, cy, 12, a0, a0 + Math.PI / 2);
       ctx.stroke();
+      ctx.strokeStyle = '#f2c230';
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy);
+      ctx.lineTo(cx + ix * 13, cy + iy * 13);
+      ctx.stroke();
+      ctx.fillStyle = '#f2c230';
+      ctx.beginPath();
+      ctx.moveTo(cx + ix * 13, cy + iy * 13);
+      ctx.lineTo(cx + ix * 13, cy + iy * 13 - 8);
+      ctx.lineTo(cx + ix * 22, cy + iy * 13 - 4);
+      ctx.closePath();
+      ctx.fill();
+      ctx.strokeStyle = 'rgba(255,255,255,0.92)';
+      ctx.lineWidth = 3;
     }
     drawGoal('left');
     drawGoal('right');
@@ -168,26 +222,111 @@ export function createRenderer(canvas) {
     ctx.stroke();
   }
 
-  function drawPlayer(p, isControlled) {
+  function drawPlayer(p, isControlled, celebrating) {
+    const fx = Math.cos(p.face);
+    const fy = Math.sin(p.face);
+    const px = -fy;
+    const py = fx;
+    const speed = Math.hypot(p.vx, p.vy);
+    const running = speed > 30;
+    const stride = running ? Math.sin(p.runPhase) * 5 : 0;
+    const bob = running ? Math.abs(Math.sin(p.runPhase)) * 1.5 : 0;
     // Shadow.
     ctx.fillStyle = 'rgba(0,0,0,0.30)';
     ctx.beginPath();
     ctx.ellipse(p.x + 3, p.y + PLAYER_RADIUS - 2, PLAYER_RADIUS, 5, 0, 0, Math.PI * 2);
     ctx.fill();
-    // Kit: a circle body with trim ring and shirt number.
-    ctx.fillStyle = p.team.kitDark;
+    if (p.role === 'GK' && p.dive > 0) {
+      // Diving save: body stretched along the dive, arms reaching for the ball.
+      const d = p.diveDir;
+      ctx.fillStyle = p.kit;
+      ctx.beginPath();
+      ctx.ellipse(p.x, p.y + d * 9, 10, 17, 0, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.strokeStyle = p.kitDark;
+      ctx.lineWidth = 2;
+      ctx.stroke();
+      ctx.strokeStyle = '#e8b98a';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.moveTo(p.x - 6, p.y + d * 12);
+      ctx.lineTo(p.x - 4, p.y + d * 24);
+      ctx.moveTo(p.x + 6, p.y + d * 12);
+      ctx.lineTo(p.x + 4, p.y + d * 24);
+      ctx.stroke();
+      ctx.fillStyle = '#e8b98a';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y + d * 22, 6, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = '#2b2118';
+      ctx.beginPath();
+      ctx.arc(p.x, p.y + d * 20, 6, Math.PI, Math.PI * 2);
+      ctx.fill();
+      return;
+    }
+    // Boots: two feet swinging fore and aft with the run cycle.
+    ctx.fillStyle = '#212529';
+    for (const s of [1, -1]) {
+      const bx = p.x + fx * stride * s + px * 5 * s;
+      const by = p.y + fy * stride * s + py * 5 * s;
+      ctx.beginPath();
+      ctx.ellipse(bx, by, 3.6, 3, p.face, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Kit: torso in the team colour with a trim stripe and shirt number.
+    const ty = p.y - bob;
+    ctx.fillStyle = p.kitDark;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, PLAYER_RADIUS + 2, 0, Math.PI * 2);
+    ctx.arc(p.x, ty, PLAYER_RADIUS + 2, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = p.team.kit;
+    ctx.fillStyle = p.kit;
     ctx.beginPath();
-    ctx.arc(p.x, p.y, PLAYER_RADIUS, 0, Math.PI * 2);
+    ctx.arc(p.x, ty, PLAYER_RADIUS, 0, Math.PI * 2);
     ctx.fill();
+    ctx.strokeStyle = p.team.trim;
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.moveTo(p.x - px * (PLAYER_RADIUS - 2), ty - py * (PLAYER_RADIUS - 2));
+    ctx.lineTo(p.x + px * (PLAYER_RADIUS - 2), ty + py * (PLAYER_RADIUS - 2));
+    ctx.stroke();
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 11px Arial, sans-serif';
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillText(String(p.number), p.x, p.y + 0.5);
+    ctx.fillText(String(p.number), p.x, ty + 0.5);
+    // Arms: swinging against the legs, or thrown up in celebration.
+    ctx.strokeStyle = p.kitDark;
+    ctx.lineWidth = 3;
+    ctx.lineCap = 'round';
+    for (const s of [1, -1]) {
+      const ax = p.x + px * 12 * s;
+      const ay = ty + py * 12 * s;
+      let ex;
+      let ey;
+      if (celebrating) {
+        ex = ax + px * 6 * s;
+        ey = ay - 15;
+      } else {
+        ex = ax - fx * stride * s;
+        ey = ay - fy * stride * s;
+      }
+      ctx.beginPath();
+      ctx.moveTo(ax, ay);
+      ctx.lineTo(ex, ey);
+      ctx.stroke();
+    }
+    ctx.lineCap = 'butt';
+    // Head, turned toward the run, with a dark hair cap at the back.
+    const hx = p.x + fx * 9;
+    const hy = ty + fy * 9 - bob;
+    ctx.fillStyle = '#e8b98a';
+    ctx.beginPath();
+    ctx.arc(hx, hy, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#2b2118';
+    ctx.beginPath();
+    ctx.arc(hx - fx * 2, hy - fy * 2, 6.5, p.face + Math.PI / 2, p.face + (Math.PI * 3) / 2);
+    ctx.fill();
     // Stamina ring under the controlled player, plus a marker.
     if (isControlled) {
       ctx.strokeStyle = '#ffd43b';
@@ -206,6 +345,15 @@ export function createRenderer(canvas) {
   }
 
   function drawBall(ball) {
+    // Fading trail behind a fast ball so its speed reads in a still frame.
+    const n = ball.trail.length;
+    for (let i = 0; i < n; i++) {
+      const t = ball.trail[i];
+      ctx.fillStyle = `rgba(255,255,255,${0.06 + (0.30 * (i + 1)) / n})`;
+      ctx.beginPath();
+      ctx.arc(t.x, t.y, BALL_RADIUS * (0.45 + (0.45 * i) / n), 0, Math.PI * 2);
+      ctx.fill();
+    }
     const scale = 1 + ball.z / 260;
     const shadowR = BALL_RADIUS * (1 - Math.min(0.5, ball.z / 500));
     ctx.fillStyle = 'rgba(0,0,0,0.35)';
@@ -220,13 +368,14 @@ export function createRenderer(canvas) {
     ctx.strokeStyle = '#343a40';
     ctx.lineWidth = 1.5;
     ctx.stroke();
-    // Pentagon patches so the ball reads at speed.
+    // Pentagon patches that rotate with the ball's spin.
     ctx.fillStyle = '#212529';
-    ctx.beginPath();
-    ctx.arc(ball.x - 2.5, by - 2, 2.2, 0, Math.PI * 2);
-    ctx.arc(ball.x + 3, by + 2.5, 2.2, 0, Math.PI * 2);
-    ctx.arc(ball.x + 2, by - 3.5, 1.8, 0, Math.PI * 2);
-    ctx.fill();
+    for (let k = 0; k < 3; k++) {
+      const a = ball.spin + (k * Math.PI * 2) / 3;
+      ctx.beginPath();
+      ctx.arc(ball.x + Math.cos(a) * 3.4, by + Math.sin(a) * 3.4, 2.1, 0, Math.PI * 2);
+      ctx.fill();
+    }
   }
 
   function drawScoreboard(match) {
@@ -303,7 +452,9 @@ export function createRenderer(canvas) {
     drawStadium(crowd);
     drawPitch();
     const all = [...match.home, ...match.away].sort((a, b) => a.y - b.y);
-    for (const p of all) drawPlayer(p, p === match.controlled && screen === 'play');
+    for (const p of all) {
+      drawPlayer(p, p === match.controlled && screen === 'play', match.phase === PHASE_GOAL && p === match.celebrant);
+    }
     drawBall(match.ball);
     drawConfetti(confetti);
     drawScoreboard(match);

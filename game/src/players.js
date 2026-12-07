@@ -15,7 +15,7 @@ const NUMBERS = { GK: 1, DF: 4, FW: 9 };
 
 export function createPlayer(team, index, formation) {
   const spot = formation[index];
-  return {
+  const p = {
     id: `${team.short}-${index}`,
     team,
     role: spot.role,
@@ -30,7 +30,25 @@ export function createPlayer(team, index, formation) {
     stamina: STAMINA_MAX,
     hasBall: false,
     kickCooldown: 0,
+    // Animation state the renderer reads: facing angle, run-cycle phase,
+    // goalkeeper dive (seconds left + direction) and a dodge burst for AI.
+    face: team.attackDir > 0 ? 0 : Math.PI,
+    runPhase: Math.random() * Math.PI * 2,
+    dive: 0,
+    diveDir: 1,
+    dodgeT: 0,
+    dodgeX: 0,
+    dodgeY: 0,
   };
+  // The goalkeeper wears a bright yellow kit so he reads at a glance.
+  if (spot.role === 'GK') {
+    p.kit = '#ffd43b';
+    p.kitDark = '#8a6d00';
+  } else {
+    p.kit = team.kit;
+    p.kitDark = team.kitDark;
+  }
+  return p;
 }
 
 export function createTeam(team, mirror) {
@@ -68,6 +86,10 @@ export function movePlayer(p, dirX, dirY, dt, sprinting) {
   p.y += dirY * speed * dt;
   p.vx = dirX * speed;
   p.vy = dirY * speed;
+  if (dirX !== 0 || dirY !== 0) {
+    p.face = Math.atan2(dirY, dirX);
+    p.runPhase += (speed / 26) * dt;
+  }
   if (wantSprint) p.stamina = Math.max(0, p.stamina - STAMINA_DRAIN * dt);
   else p.stamina = Math.min(STAMINA_MAX, p.stamina + STAMINA_REGEN * dt);
   clampToPitch(p);
@@ -88,12 +110,16 @@ export function steerPlayer(p, tx, ty, speed, dt) {
   p.y += (dy / dist) * step;
   p.vx = (dx / dist) * speed;
   p.vy = (dy / dist) * speed;
+  p.face = Math.atan2(dy, dx);
+  p.runPhase += (speed / 26) * dt;
   clampToPitch(p);
 }
 
 export function tickCooldowns(players, dt) {
   for (const p of players) {
     if (p.kickCooldown > 0) p.kickCooldown -= dt;
+    if (p.dive > 0) p.dive -= dt;
+    if (p.dodgeT > 0) p.dodgeT -= dt;
   }
 }
 

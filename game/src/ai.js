@@ -2,7 +2,7 @@
 // The nearest away player presses the ball carrier, the next two cut off
 // passing lanes, the goalkeeper guards the line, and the ball carrier
 // dribbles, passes to a freer teammate or shoots when close.
-import { PITCH, AI_SPEED, GK_SPEED, PASS_SPEED, SHOT_SPEED, PLAYER_RADIUS } from './config.js';
+import { PITCH, GOAL_HALF, AI_SPEED, GK_SPEED, PASS_SPEED, SHOT_SPEED, PLAYER_RADIUS } from './config.js';
 import { steerPlayer } from './players.js';
 import { kickBall } from './ball.js';
 
@@ -61,8 +61,9 @@ export function updateAwayAI(match, dt, sounds) {
   for (const p of away) {
     if (p.kickCooldown > 0) continue;
     if (p.role === 'GK') {
-      // Goalkeeper shuffles along the line, tracking the ball.
-      const gx = match.awayTeam.attackDir > 0 ? PITCH.x + PITCH.w - 26 : PITCH.x + 26;
+      // Goalkeeper shuffles along the line, tracking the ball. He guards
+      // the goal his team defends: the end opposite its attack direction.
+      const gx = match.awayTeam.attackDir > 0 ? PITCH.x + 26 : PITCH.x + PITCH.w - 26;
       const gy = PITCH.y + PITCH.h / 2 + (ball.y - (PITCH.y + PITCH.h / 2)) * 0.32;
       steerPlayer(p, gx, gy, GK_SPEED, dt);
       continue;
@@ -72,10 +73,15 @@ export function updateAwayAI(match, dt, sounds) {
       const dGoal = distToGoal(p, match.awayTeam);
       const { dist: pressD } = nearestTo(home, p.x, p.y);
       if (dGoal < 260) {
-        const aimY = goal.y + (Math.random() - 0.5) * 70;
+        // Place the shot in a corner, away from the keeper's reach.
+        const corner = Math.random() < 0.5 ? -1 : 1;
+        const aimY = goal.y + corner * (GOAL_HALF - 14);
         kickBall(ball, p.x, p.y, goal.x, aimY, SHOT_SPEED, 190);
         p.hasBall = false;
         p.kickCooldown = 0.7;
+        const keeper = match.home[0];
+        keeper.dive = 0.55;
+        keeper.diveDir = Math.sign(aimY - keeper.y) || 1;
         sounds.playKick(1);
       } else if (pressD < 55) {
         const target = choosePassTarget(p, away, home);
@@ -84,6 +90,19 @@ export function updateAwayAI(match, dt, sounds) {
           p.hasBall = false;
           p.kickCooldown = 0.5;
           sounds.playKick(0.5);
+        } else if (p.dodgeT <= 0 && Math.random() < dt * 1.6) {
+          // Sidestep past the presser instead of running into him.
+          const presser = nearestTo(home, p.x, p.y).player;
+          const px = presser ? presser.x - p.x : 0;
+          const py = presser ? presser.y - p.y : 1;
+          const len = Math.hypot(px, py) || 1;
+          const side = Math.random() < 0.5 ? -1 : 1;
+          p.dodgeX = (-py / len) * side;
+          p.dodgeY = (px / len) * side;
+          p.dodgeT = 0.38;
+          steerPlayer(p, p.x + p.dodgeX * 60, p.y + p.dodgeY * 60, AI_SPEED * 1.15, dt);
+        } else if (p.dodgeT > 0) {
+          steerPlayer(p, p.x + p.dodgeX * 60, p.y + p.dodgeY * 60, AI_SPEED * 1.15, dt);
         } else {
           steerPlayer(p, goal.x, goal.y, AI_SPEED, dt);
         }
@@ -100,8 +119,14 @@ export function updateAwayAI(match, dt, sounds) {
       continue;
     }
     // Defending: nearest presses, others hold a line between ball and goal.
+    // In their own third a second man joins the press, so the ball carrier
+    // cannot just wait the first presser out.
     const { player: closest, dist: closeD } = nearestTo(away, ball.x, ball.y);
-    if (p === closest) {
+    const inOwnThird = ball.x > PITCH.x + PITCH.w * 0.68;
+    const sorted = [...away].filter((q) => q.role !== 'GK')
+      .sort((a, b) => Math.hypot(a.x - ball.x, a.y - ball.y) - Math.hypot(b.x - ball.x, b.y - ball.y));
+    const second = sorted[1];
+    if (p === closest || (inOwnThird && p === second)) {
       steerPlayer(p, ball.x, ball.y, AI_SPEED, dt);
     } else {
       const tx = p.homeX + (ball.x - p.homeX) * 0.18;
@@ -142,8 +167,12 @@ export function updateHomeSupport(match, dt) {
 }
 
 // Try to take possession: a player touching a loose ball traps it.
+// A shot in flight is nobody's to trap but the keeper's: outfield players
+// cannot kill a shot dead, so a shot is never eaten by a teammate standing
+// in its path, and a defender cannot pocket one either.
 export function tryTrapBall(player, ball) {
   if (ball.owner || ball.z > 40) return false;
+  if (ball.shot && player.role !== 'GK') return false;
   const d = Math.hypot(ball.x - player.x, ball.y - player.y);
   if (d < PLAYER_RADIUS + 10) {
     ball.owner = player;

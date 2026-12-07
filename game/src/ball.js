@@ -12,6 +12,11 @@ export function createBall() {
     vy: 0,
     owner: null, // player currently dribbling it, or null when loose
     lastTouch: null,
+    shot: false, // a shot (lofted kick) nobody but a keeper can trap outright
+    saveDecided: false, // this shot's save has been decided once already
+    willSave: false, // the keeper decided he gets to this shot
+    spin: 0, // rotation of the patches, so a fast ball reads as spinning
+    trail: [], // recent ground positions, drawn as a fading motion trail
   };
 }
 
@@ -24,6 +29,11 @@ export function resetBallToCentre(ball) {
   ball.vy = 0;
   ball.owner = null;
   ball.lastTouch = null;
+  ball.shot = false;
+  ball.saveDecided = false;
+  ball.willSave = false;
+  ball.spin = 0;
+  ball.trail.length = 0;
 }
 
 export function kickBall(ball, fromX, fromY, targetX, targetY, speed, lift) {
@@ -35,6 +45,9 @@ export function kickBall(ball, fromX, fromY, targetX, targetY, speed, lift) {
   ball.vy = (dy / dist) * v;
   ball.vz = lift || 0;
   ball.owner = null;
+  ball.shot = (lift || 0) > 0;
+  ball.saveDecided = false;
+  ball.willSave = false;
 }
 
 export function updateBall(ball, dt) {
@@ -44,6 +57,16 @@ export function updateBall(ball, dt) {
   ball.vy *= decay;
   ball.x += ball.vx * dt;
   ball.y += ball.vy * dt;
+  const speed = Math.hypot(ball.vx, ball.vy);
+  ball.spin += (speed / 60) * dt;
+  if (speed < 200) ball.shot = false; // a spent shot is a loose ball again
+  // A fast ball leaves a short trail so its speed reads in a still frame.
+  if (speed > 260) {
+    ball.trail.push({ x: ball.x, y: ball.y - ball.z * 0.55 });
+    if (ball.trail.length > 7) ball.trail.shift();
+  } else if (ball.trail.length > 0) {
+    ball.trail.shift();
+  }
   // Height: gravity pulls a lofted ball back down.
   if (ball.z > 0 || ball.vz !== 0) {
     ball.vz -= 520 * dt;

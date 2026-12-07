@@ -4,6 +4,15 @@
 import { PITCH, CANVAS_W, CANVAS_H } from './config.js';
 
 const SHIRT_COLORS = ['#e5322d', '#1f6fe5', '#f2c230', '#ffffff', '#ff7a1a', '#37b24d', '#f783ac', '#9c6bff'];
+const SKIN_TONES = ['#e8b98a', '#c98d5f', '#8a5a3b', '#f2c9a0'];
+const FLAG_COLORS = ['#e5322d', '#1f6fe5', '#f2c230', '#ffffff'];
+
+// Wide tifosi banners sit in the middle of the long stands; no fan stands
+// where a banner hangs, so the letters stay readable.
+const BANNERS = [
+  { x0: 425, x1: 855, y0: 94, y1: 124 },
+  { x0: 425, x1: 855, y0: 710, y1: 738 },
+];
 
 export function createCrowd(random) {
   const fans = [];
@@ -20,10 +29,13 @@ export function createCrowd(random) {
       for (let c = 0; c < cols; c++) {
         const x = b.x0 + c * 11 + random.range(-2, 2);
         const y = b.y0 + r * 13 + random.range(-2, 2);
+        if (BANNERS.some((bn) => x > bn.x0 && x < bn.x1 && y > bn.y0 && y < bn.y1)) continue;
         fans.push({
           x,
           y,
           color: random.pick(SHIRT_COLORS),
+          skin: random.pick(SKIN_TONES),
+          flag: fans.length % 47 === 0 ? random.pick(FLAG_COLORS) : null,
           phase: random.range(0, Math.PI * 2),
           jumpSpeed: random.range(6, 11),
         });

@@ -24,20 +24,41 @@ export function stageShot(name, match, crowd) {
   if (name === 'attack') {
     match.phase = PHASE_PLAY;
     match.clock = 23.4; // 23:24 on the match clock
-    // Red forward dribbles into the box, blue defender closes in.
+    // Red forward has just shot: the ball flies at the goal with a trail,
+    // the keeper dives for it, the defender closes in behind.
     const fw = match.home[4];
-    fw.x = PITCH.x + PITCH.w - 300;
+    fw.x = PITCH.x + PITCH.w - 330;
     fw.y = cy - 60;
+    fw.face = 0;
+    fw.runPhase = 1.2;
+    fw.vx = 200;
     const df = match.away[2];
-    df.x = PITCH.x + PITCH.w - 240;
+    df.x = PITCH.x + PITCH.w - 260;
     df.y = cy - 30;
+    df.face = Math.PI;
+    df.runPhase = 2.6;
+    df.vx = -220;
     const gk = match.away[0];
     gk.x = PITCH.x + PITCH.w - 40;
     gk.y = cy + 20;
-    match.ball.owner = fw;
-    fw.hasBall = true;
-    match.ball.x = fw.x + 22;
-    match.ball.y = fw.y;
+    gk.dive = 0.5;
+    gk.diveDir = -1;
+    match.ball.owner = null;
+    match.ball.x = PITCH.x + PITCH.w - 130;
+    match.ball.y = cy - 38;
+    match.ball.vx = 720;
+    match.ball.vy = -60;
+    match.ball.z = 26;
+    match.ball.vz = 60;
+    match.ball.spin = 2.1;
+    match.ball.trail = [
+      { x: PITCH.x + PITCH.w - 310, y: cy - 52 },
+      { x: PITCH.x + PITCH.w - 270, y: cy - 50 },
+      { x: PITCH.x + PITCH.w - 230, y: cy - 47 },
+      { x: PITCH.x + PITCH.w - 190, y: cy - 44 },
+      { x: PITCH.x + PITCH.w - 155, y: cy - 41 },
+    ];
+    match.ball.lastTouch = fw;
     match.controlled = fw;
     match.lastEvent = 'Garuda Merah build down the right wing.';
     return { screen: 'play' };
@@ -59,10 +80,14 @@ export function stageShot(name, match, crowd) {
     const scorer = match.home[4];
     scorer.x = PITCH.x + PITCH.w - 120;
     scorer.y = cy + 60;
+    scorer.face = 0;
+    match.celebrant = scorer;
     match.controlled = scorer;
     const gk = match.away[0];
     gk.x = PITCH.x + PITCH.w - 60;
     gk.y = cy - 70;
+    gk.dive = 0.4;
+    gk.diveDir = 1;
     crowd.excitement = 1;
     return { screen: 'play', confetti: true };
   }
